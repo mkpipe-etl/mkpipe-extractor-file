@@ -255,18 +255,24 @@ class FileExtractor(BaseExtractor, variant='file'):
                 if not df.take(1):
                     logger.info({'table': table.target_name, 'status': 'no_new_data'})
                     return ExtractResult(df=None, write_mode=write_mode)
+            tz_aware = self.resolve_tz_aware(table, spark)
+
+            def _max(col):
+                expr = F.max(F.col(col))
+                return F.unix_micros(expr) if tz_aware else expr
+
             if is_multi:
-                max_expr = F.greatest(*[F.max(F.col(c)) for c in columns])
+                max_expr = F.greatest(*[_max(c) for c in columns])
                 row = df.select(max_expr.alias('max_val')).first()
                 if row and row['max_val'] is not None:
                     last_point_value = self.format_watermark(
                         row['max_val'], table, spark
                     )
             else:
-                row = df.agg({columns[0]: 'max'}).first()
-                if row and row[0] is not None:
+                row = df.agg(_max(columns[0]).alias('max_val')).first()
+                if row and row['max_val'] is not None:
                     last_point_value = self.format_watermark(
-                        row[0], table, spark
+                        row['max_val'], table, spark
                     )
 
         logger.info({
