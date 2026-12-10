@@ -2,10 +2,10 @@ from setuptools import setup, find_packages
 
 setup(
     name='mkpipe-extractor-file',
-    version='0.8.0',
+    version='0.9.0',
     license='Apache License 2.0',
     packages=find_packages(),
-    install_requires=['mkpipe'],
+    install_requires=['mkpipe>=0.36.1'],
     include_package_data=True,
     entry_points={
         'mkpipe.extractors': [

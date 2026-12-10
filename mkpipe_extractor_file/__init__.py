@@ -176,6 +176,10 @@ class FileExtractor(BaseExtractor, variant='file'):
         except Exception:
             pass
 
+    def detect_tz_aware(self, table, spark):
+        """File timestamps are treated as instants unless iterate_column_tz='naive'."""
+        return table.iterate_column_type == 'datetime'
+
     def extract(self, table: TableConfig, spark, last_point: Optional[str] = None) -> ExtractResult:
         logger.info({
             'table': table.target_name,
@@ -238,6 +242,7 @@ class FileExtractor(BaseExtractor, variant='file'):
                     logger.info({'table': table.target_name, 'status': 'no_new_data'})
                     return ExtractResult(df=None, write_mode=write_mode)
             elif last_point:
+                last_point = self.normalize_watermark(last_point, table, spark)
                 if is_multi:
                     or_cond = None
                     for col in columns:
@@ -254,11 +259,15 @@ class FileExtractor(BaseExtractor, variant='file'):
                 max_expr = F.greatest(*[F.max(F.col(c)) for c in columns])
                 row = df.select(max_expr.alias('max_val')).first()
                 if row and row['max_val'] is not None:
-                    last_point_value = str(row['max_val'])
+                    last_point_value = self.format_watermark(
+                        row['max_val'], table, spark
+                    )
             else:
                 row = df.agg({columns[0]: 'max'}).first()
                 if row and row[0] is not None:
-                    last_point_value = str(row[0])
+                    last_point_value = self.format_watermark(
+                        row[0], table, spark
+                    )
 
         logger.info({
             'table': table.target_name,
