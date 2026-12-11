@@ -338,6 +338,11 @@ tables:
 | First run | No `last_point` yet — reads all data | `overwrite` |
 | Subsequent runs | Filters `iterate_column >= last_point` | `append` |
 
+`iterate_column_type: datetime` is a hint, not the Spark type. The watermark
+uses epoch microseconds only when the column is a Spark `timestamp`; a string
+column (e.g. CSV read without schema inference) keeps its raw value, so the
+session timezone cannot shift the watermark.
+
 ## Format-Specific Behaviour
 
 ### CSV

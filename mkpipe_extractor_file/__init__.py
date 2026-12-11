@@ -36,6 +36,7 @@ class FileExtractor(BaseExtractor, variant='file'):
         self.catalog_database = connection.extra.get('catalog_database', 'default')
         self.catalog_uri = connection.extra.get('catalog_uri', None)
         self.catalog_warehouse = connection.extra.get('catalog_warehouse', None)
+        self._tz_columns = set()
 
         if self.format not in SUPPORTED_FORMATS:
             raise ConfigError(
@@ -176,9 +177,22 @@ class FileExtractor(BaseExtractor, variant='file'):
         except Exception:
             pass
 
-    def detect_tz_aware(self, table, spark):
-        """File timestamps are treated as instants unless iterate_column_tz='naive'."""
-        return table.iterate_column_type == 'datetime'
+    def _timestamp_columns(self, df, columns) -> set:
+        """Iterate columns whose Spark type is a timezone-aware timestamp."""
+        types = dict(df.dtypes)
+        return {column for column in columns if types.get(column) == 'timestamp'}
+
+    def detect_tz_aware(self, table, spark) -> bool:
+        """True only when every iterate column is a Spark timestamp.
+
+        ``iterate_column_type`` is a hint: a CSV/JSON column can be declared
+        ``datetime`` while Spark reads it as a string. Treating a string as an
+        instant would shift the watermark by the session timezone.
+        """
+        columns = table.iterate_columns
+        if not columns:
+            return False
+        return len(self._tz_columns & set(columns)) == len(columns)
 
     def extract(self, table: TableConfig, spark, last_point: Optional[str] = None) -> ExtractResult:
         logger.info({
@@ -215,6 +229,7 @@ class FileExtractor(BaseExtractor, variant='file'):
 
         has_static_bounds = table.filter_lower_bound is not None or table.filter_upper_bound is not None
         columns = table.iterate_columns
+        self._tz_columns = self._timestamp_columns(df, columns)
         is_multi = table.is_multi_iterate_column
         write_mode = 'overwrite'
         last_point_value = None
